@@ -1,0 +1,417 @@
+import pandas as pd
+import numpy as np
+import pyarrow as pa
+import pyarrow.parquet as pq
+import pyarrow.dataset as ds
+import pyarrow.compute as pc
+import os
+import time
+import string
+import random
+
+try:
+    import dask.dataframe as dd
+    dask_available = True
+except ImportError:
+    dask_available = False
+    print("[!] Dask не установлен: pip install dask[dataframe]")
+
+try:
+    import modin.pandas as mpd
+    modin_available = True
+except ImportError:
+    modin_available = False
+    print("[!] Modin не установлен: pip install modin")
+
+
+print("=" * 60)
+print(" ЗАДАЧА 1: Потребление памяти NumPy vs Arrow")
+print("=" * 60)
+
+n_rows = 1_000_000
+random.seed(42)
+np.random.seed(42)
+
+words = [''.join(random.choices(string.ascii_lowercase, k=random.randint(5, 15))) for _ in range(1000)]
+
+df_numpy = pd.DataFrame({
+    'col1': np.random.choice(words, n_rows),
+    'col2': np.random.choice(words, n_rows),
+    'col3': np.random.choice(words, n_rows),
+    'value': np.random.randint(1, 1000, n_rows)
+})
+
+print(f"\n[1.1] DataFrame создан: {df_numpy.shape}")
+mem_numpy = df_numpy.memory_usage(deep=True).sum() / 1024 / 1024
+print(f"      Потребление памяти (NumPy object): {mem_numpy:.2f} MB")
+
+print(f"\n[1.2] Преобразование в Arrow-типы:")
+df_arrow = df_numpy.astype({
+    'col1': 'string[pyarrow]',
+    'col2': 'string[pyarrow]',
+    'col3': 'string[pyarrow]',
+    'value': 'int64[pyarrow]'
+})
+mem_arrow = df_arrow.memory_usage(deep=True).sum() / 1024 / 1024
+print(f"      Потребление памяти (Arrow): {mem_arrow:.2f} MB")
+print(f"      Экономия: {(1 - mem_arrow/mem_numpy)*100:.1f}%")
+
+print(f"\n[1.3] Сравнение скорости groupby:")
+
+t_numpy = time.time()
+res_numpy = df_numpy.groupby('col1')['value'].mean()
+t_numpy = time.time() - t_numpy
+print(f"      NumPy: {t_numpy:.4f} сек")
+
+t_arrow = time.time()
+res_arrow = df_arrow.groupby('col1')['value'].mean()
+t_arrow = time.time() - t_arrow
+print(f"      Arrow: {t_arrow:.4f} сек")
+print(f"      Ускорение: {t_numpy/t_arrow:.2f}x")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 2: Явное управление Arrow-типами")
+print("=" * 60)
+
+print(f"\n[2.1] Series с типом int64[pyarrow] с пропусками:")
+s_int = pd.Series([1, 2, None, 4, 5], dtype='int64[pyarrow]')
+print(s_int)
+print(f"      dtype: {s_int.dtype}")
+
+print(f"\n[2.2] Series через pd.ArrowDtype(pa.string()):")
+s_str_explicit = pd.Series(['a', 'b', 'c'], dtype=pd.ArrowDtype(pa.string()))
+s_str_short = pd.Series(['a', 'b', 'c'], dtype='string[pyarrow]')
+print(f"      Явный ArrowDtype: {s_str_explicit.dtype}")
+print(f"      Короткая запись:  {s_str_short.dtype}")
+
+print(f"\n[2.3] Чтение Parquet с dtype_backend='pyarrow':")
+parquet_file = 'lab2_arrow.parquet'
+df_temp = pd.DataFrame({
+    'id': range(100),
+    'name': [f'Name_{i}' for i in range(100)],
+    'value': np.random.rand(100) * 100
+})
+df_temp.to_parquet(parquet_file)
+
+df_read_arrow = pd.read_parquet(parquet_file, dtype_backend='pyarrow')
+print(f"      Типы столбцов:\n{df_read_arrow.dtypes}")
+
+print(f"\n[2.4] Round-trip: DataFrame -> Parquet -> pandas с Arrow-типами:")
+df_round = pd.DataFrame({
+    'id': pd.Series([1, 2, 3], dtype='int64[pyarrow]'),
+    'name': pd.Series(['a', 'b', 'c'], dtype=pd.ArrowDtype(pa.string())),
+    'value': pd.Series([1.1, 2.2, 3.3], dtype='float64[pyarrow]')
+})
+df_round.to_parquet('roundtrip.parquet')
+df_back = pd.read_parquet('roundtrip.parquet', dtype_backend='pyarrow')
+print(f"      Исходные типы:\n{df_round.dtypes}")
+print(f"      После round-trip:\n{df_back.dtypes}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 3: Чтение данных из внешних источников через Arrow")
+print("=" * 60)
+
+print(f"\n[3.1] PyArrow Table с разными типами:")
+arrow_table = pa.table({
+    'id': pa.array([1, 2, 3, 4, 5], type=pa.int64()),
+    'name': pa.array(['Alice', 'Bob', 'Charlie', 'David', 'Eve'], type=pa.string()),
+    'timestamp': pa.array(['2024-01-01', '2024-01-02', '2024-01-03', '2024-01-04', '2024-01-05'], type=pa.timestamp('us')),
+    'is_active': pa.array([True, False, True, True, False], type=pa.bool_())
+})
+print(f"      Схема:\n{arrow_table.schema}")
+
+print(f"\n[3.2] Конвертация через types_mapper=pd.ArrowDtype:")
+df_arrow_types = arrow_table.to_pandas(types_mapper=pd.ArrowDtype)
+print(f"      Типы:\n{df_arrow_types.dtypes}")
+
+print(f"\n[3.3] Обычная конвертация to_pandas():")
+df_normal = arrow_table.to_pandas()
+print(f"      Типы:\n{df_normal.dtypes}")
+
+print(f"\n[3.4] Сценарий: данные из внешнего источника в формате Arrow:")
+external_data = pa.table({
+    'user_id': pa.array(range(1000), type=pa.int32()),
+    'action': pa.array([random.choice(['click', 'view', 'buy']) for _ in range(1000)], type=pa.string()),
+    'amount': pa.array([random.uniform(0, 1000) for _ in range(1000)], type=pa.float64())
+})
+df_external = external_data.to_pandas(types_mapper=pd.ArrowDtype)
+print(f"      Полученный DataFrame:\n{df_external.head()}")
+print(f"      Типы:\n{df_external.dtypes}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 4: PyArrow-бэкенд и оценка памяти")
+print("=" * 60)
+
+print(f"\n[4.1] Генерация DataFrame (200 000 строк):")
+n = 200_000
+df_lab = pd.DataFrame({
+    'id': range(1, n + 1),
+    'category': np.random.choice(['A', 'B', 'C', 'D'], n),
+    'description': [
+        ''.join(random.choices(string.ascii_lowercase, k=random.randint(20, 50)))
+        if random.random() > 0.15 else None
+        for _ in range(n)
+    ],
+    'value': np.random.rand(n) * 1000
+})
+print(f"      Форма: {df_lab.shape}")
+
+print(f"\n[4.2] Сохранение в CSV:")
+df_lab.to_csv('lab_data.csv', index=False)
+print(f"      Файл lab_data.csv создан")
+
+print(f"\n[4.3] Чтение стандартное vs PyArrow-бэкенд:")
+df_std = pd.read_csv('lab_data.csv')
+df_pyarrow = pd.read_csv('lab_data.csv', dtype_backend='pyarrow')
+
+print(f"\n      Стандартное чтение — типы:")
+print(df_std.dtypes)
+mem_std = df_std.memory_usage(deep=True).sum() / 1024 / 1024
+print(f"      Память: {mem_std:.2f} MB")
+
+print(f"\n      PyArrow-бэкенд — типы:")
+print(df_pyarrow.dtypes)
+mem_pyarrow = df_pyarrow.memory_usage(deep=True).sum() / 1024 / 1024
+print(f"      Память: {mem_pyarrow:.2f} MB")
+print(f"      Экономия: {(1 - mem_pyarrow/mem_std)*100:.1f}%")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 5: Конвертация в Arrow Table, фильтрация и агрегация")
+print("=" * 60)
+
+print(f"\n[5.1] Преобразование DataFrame в Arrow Table:")
+arrow_df = pa.Table.from_pandas(df_pyarrow)
+print(f"      Схема:\n{arrow_df.schema}")
+print(f"      Количество строк: {arrow_df.num_rows}")
+
+print(f"\n[5.2] Фильтрация: value > 0 и category != 'D':")
+mask = (
+    pc.greater(arrow_df.column('value'), 0) &
+    pc.not_equal(arrow_df.column('category'), 'D')
+)
+filtered = arrow_df.filter(mask)
+print(f"      Строк до фильтрации: {arrow_df.num_rows}")
+print(f"      Строк после фильтрации: {filtered.num_rows}")
+
+print(f"\n[5.3] Среднее value по категориям:")
+grouped = pc.group_by(filtered, keys=['category']).aggregate([('value', 'mean')])
+print(pa.Table.from_arrays(
+    [grouped.column('category'), grouped.column('value_mean')],
+    names=['category', 'value_mean']
+))
+
+print(f"\n[5.4] Преобразование обратно в pandas с Arrow-типами:")
+df_result = filtered.to_pandas(types_mapper=pd.ArrowDtype)
+print(f"      Типы столбцов:\n{df_result.dtypes}")
+print(f"      Все типы — ArrowDtype: {all(isinstance(t, pd.ArrowDtype) for t in df_result.dtypes)}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 6: Parquet и Arrow Dataset — партиционирование и pushdown")
+print("=" * 60)
+
+print(f"\n[6.1] Генерация DataFrame (300 000 строк):")
+n = 300_000
+df_sales = pd.DataFrame({
+    'order_id': range(1, n + 1),
+    'region': np.random.choice(['North', 'South', 'West', 'East'], n),
+    'order_date': pd.date_range('2023-01-01', periods=n, freq='min').strftime('%Y-%m-%d'),
+    'amount': np.random.uniform(10, 2000, n).round(2),
+    'customer': [f'cust_{i}' for i in range(1, n + 1)]
+})
+df_sales['order_date'] = pd.to_datetime(df_sales['order_date'])
+df_sales['year'] = df_sales['order_date'].dt.year
+print(f"      Форма: {df_sales.shape}")
+
+print(f"\n[6.2] Сохранение в Parquet с партиционированием по region и year:")
+dataset_path = 'sales_parquet'
+if os.path.exists(dataset_path):
+    import shutil
+    shutil.rmtree(dataset_path)
+
+table_sales = pa.Table.from_pandas(df_sales)
+pq.write_to_dataset(
+    table_sales,
+    root_path=dataset_path,
+    partition_cols=['region', 'year']
+)
+print(f"      Датасет сохранён в {dataset_path}")
+
+print(f"\n[6.3] Чтение через pd.read_parquet с фильтрами:")
+df_filtered_pd = pd.read_parquet(
+    dataset_path,
+    filters=[('region', '==', 'North'), ('amount', '>', 500)]
+)
+print(f"      Строк после фильтрации: {len(df_filtered_pd)}")
+
+print(f"\n[6.4] Чтение через pyarrow.dataset с фильтром:")
+dataset = ds.dataset(dataset_path, format='parquet', partitioning='hive')
+print(f"      Фрагментов до фильтрации: {len(dataset.get_fragments())}")
+
+filtered_dataset = dataset.filter(
+    (ds.field('region') == 'North') & (ds.field('amount') > 500)
+)
+print(f"      Фрагментов после фильтрации по region: {len(filtered_dataset.get_fragments())}")
+
+df_arrow_ds = filtered_dataset.to_table().to_pandas(types_mapper=pd.ArrowDtype)
+print(f"      Строк через Arrow Dataset: {len(df_arrow_ds)}")
+
+print(f"\n[6.5] Сравнение результатов:")
+print(f"      pandas read_parquet: {len(df_filtered_pd)} строк")
+print(f"      Arrow Dataset:       {len(df_arrow_ds)} строк")
+print(f"      Результаты совпадают: {len(df_filtered_pd) == len(df_arrow_ds)}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 7: Dask — работа с данными больше памяти")
+print("=" * 60)
+
+if dask_available:
+    print(f"\n[7.1] Создание большого DataFrame (5 000 000 строк) и сохранение в Parquet:")
+    n = 5_000_000
+    df_big = pd.DataFrame({
+        'id': range(1, n + 1),
+        'category': np.random.choice(['A', 'B', 'C', 'D', 'E'], n),
+        'value': np.random.rand(n) * 10000,
+        'region': np.random.choice(['North', 'South', 'West', 'East'], n)
+    })
+    big_parquet = 'big_data.parquet'
+    df_big.to_parquet(big_parquet, compression='snappy')
+    print(f"      Файл {big_parquet} создан")
+
+    print(f"\n[7.2] Загрузка через Dask DataFrame:")
+    ddf = dd.read_parquet(big_parquet)
+    print(f"      Количество партиций: {ddf.npartitions}")
+    print(f"      Колонки: {list(ddf.columns)}")
+
+    print(f"\n[7.3] Фильтрация и группировка (ленивые вычисления):")
+    dask_filtered = ddf[ddf['value'] > 5000]
+    dask_grouped = dask_filtered.groupby('category')['value'].mean()
+    print(f"      Операции определены, но ещё не выполнены")
+    result_dask = dask_grouped.compute()
+    print(f"      Результат:\n{result_dask}")
+
+    print(f"\n[7.4] Сравнение pandas vs Dask:")
+    t_pandas = time.time()
+    res_pd = df_big[df_big['value'] > 5000].groupby('category')['value'].mean()
+    t_pandas = time.time() - t_pandas
+    print(f"      Pandas: {t_pandas:.4f} сек")
+
+    t_dask = time.time()
+    res_dd = dd.read_parquet(big_parquet)
+    res_dd = res_dd[res_dd['value'] > 5000].groupby('category')['value'].mean().compute()
+    t_dask = time.time() - t_dask
+    print(f"      Dask:   {t_dask:.4f} сек")
+    print(f"      Разница: {t_pandas/t_dask:.2f}x")
+else:
+    print("Пропускаем задачу 7 (нет Dask)")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 8: Modin — ускорение pandas без изменения кода")
+print("=" * 60)
+
+if modin_available:
+    print(f"\n[8.1] Сравнение pandas и Modin на одной операции:")
+    n = 2_000_000
+    df_modin_test = pd.DataFrame({
+        'a': np.random.rand(n),
+        'b': np.random.rand(n),
+        'c': np.random.choice(['X', 'Y', 'Z'], n)
+    })
+
+    t_pd = time.time()
+    res_pd = df_modin_test.groupby('c').agg({'a': 'mean', 'b': 'sum'})
+    t_pd = time.time() - t_pd
+    print(f"      Pandas: {t_pd:.4f} сек")
+
+    df_modin_mpd = mpd.DataFrame({
+        'a': np.random.rand(n),
+        'b': np.random.rand(n),
+        'c': np.random.choice(['X', 'Y', 'Z'], n)
+    })
+    t_mpd = time.time()
+    res_mpd = df_modin_mpd.groupby('c').agg({'a': 'mean', 'b': 'sum'})
+    t_mpd = time.time() - t_mpd
+    print(f"      Modin:  {t_mpd:.4f} сек")
+    print(f"      Ускорение: {t_pd/t_mpd:.2f}x")
+
+    print(f"\n[8.2] Работа с данными, превышающими память (out-of-core):")
+    print(f"      Modin автоматически использует диск при нехватке RAM")
+    print(f"      API полностью совместим с pandas")
+else:
+    print("Пропускаем задачу 8 (нет Modin)")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 9: Комплексный сценарий Arrow + Dask + оптимизация")
+print("=" * 60)
+
+if dask_available:
+    print(f"\n[9.1] Создание большого Parquet-файла с Arrow-типами:")
+    n = 3_000_000
+    df_complex = pd.DataFrame({
+        'id': pd.Series(range(1, n + 1), dtype='int64[pyarrow]'),
+        'category': pd.Series(np.random.choice(['A', 'B', 'C', 'D'], n), dtype='string[pyarrow]'),
+        'region': pd.Series(np.random.choice(['North', 'South', 'West', 'East'], n), dtype='string[pyarrow]'),
+        'value': pd.Series(np.random.rand(n) * 10000, dtype='float64[pyarrow]'),
+        'is_active': pd.Series(np.random.choice([True, False], n), dtype='bool[pyarrow]')
+    })
+    complex_parquet = 'complex_data.parquet'
+    df_complex.to_parquet(complex_parquet, compression='snappy')
+    print(f"      Файл {complex_parquet} создан")
+
+    print(f"\n[9.2] Загрузка через Dask с Arrow-типами:")
+    ddf_complex = dd.read_parquet(complex_parquet, dtype_backend='pyarrow')
+    print(f"      Партиций: {ddf_complex.npartitions}")
+    print(f"      Типы:\n{ddf_complex.dtypes}")
+
+    print(f"\n[9.3] Цепочка операций: фильтрация -> группировка -> агрегация:")
+    result_complex = (
+        ddf_complex[ddf_complex['value'] > 3000]
+        .groupby(['category', 'region'])
+        .agg({'value': ['mean', 'sum', 'count']})
+        .compute()
+    )
+    print(f"      Результат (первые 10 строк):\n{result_complex.head(10)}")
+
+    print(f"\n[9.4] Сравнение трёх вариантов:")
+    df_full = pd.read_parquet(complex_parquet)
+    df_full_arrow = pd.read_parquet(complex_parquet, dtype_backend='pyarrow')
+
+    t_classic = time.time()
+    r1 = df_full[df_full['value'] > 3000].groupby(['category', 'region'])['value'].mean()
+    t_classic = time.time() - t_classic
+    print(f"      Классический pandas (NumPy): {t_classic:.4f} сек")
+
+    t_arrow = time.time()
+    r2 = df_full_arrow[df_full_arrow['value'] > 3000].groupby(['category', 'region'])['value'].mean()
+    t_arrow = time.time() - t_arrow
+    print(f"      pandas + Arrow-типы:         {t_arrow:.4f} сек")
+
+    t_dask = time.time()
+    r3 = dd.read_parquet(complex_parquet, dtype_backend='pyarrow')
+    r3 = r3[r3['value'] > 3000].groupby(['category', 'region'])['value'].mean().compute()
+    t_dask = time.time() - t_dask
+    print(f"      Dask + Arrow-типы:           {t_dask:.4f} сек")
+
+    print(f"\n      Относительное ускорение:")
+    print(f"      Arrow vs NumPy: {t_classic/t_arrow:.2f}x")
+    print(f"      Dask vs NumPy:  {t_classic/t_dask:.2f}x")
+else:
+    print("Пропускаем задачу 9 (нет Dask)")
+
+
+print("\n" + "=" * 60)
+print(" ВСЕ ЗАДАЧИ ПО ARROW ВЫПОЛНЕНЫ")
+print("=" * 60)
+
+print("\nСозданные файлы:")
+for f in sorted(os.listdir('.')):
+    if f.endswith(('.parquet', '.csv')) and not f.startswith('.'):
+        size = os.path.getsize(f)
+        print(f"   {f:30s} — {size:>12} байт ({size/1024/1024:.2f} MB)")
