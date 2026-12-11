@@ -1,17 +1,17 @@
-# Lab4.Kuz_V
-# Лабораторная работа №4 по работе с базами данных в Pandas.
+# Lab5.Kuz_V
+# Лабораторная работа №5: Pandas + Apache Arrow, работа с большими данными.
 
 ## Задачи
 
-1. **SQLite3** — создание БД test.db, таблицы Teachers и Schools
-2. **Работа с датафреймами** — Students.db, таблица Cars, экспорт в xlsx
-3. **SQLAlchemy** — создание lab.db, таблица employees, read_sql_table/query
-4. **Безопасная фильтрация** — bindparams, SQL vs pandas фильтрация
-5. **Большие таблицы** — events (2 млн строк), chunksize, SQL-агрегация
-6. **Ускорение to_sql** — method=None/multi/bulk-insert, append vs replace
-7. **Схема и индексы** — PRIMARY KEY, индексы, типы pandas↔SQL
-8. **DuckDB** — аналитический SQL по Parquet без pandas
-9. **ETL пайплайн** — Extract → Transform → Load
+1. **Потребление памяти** — NumPy vs Arrow на 1 млн строк
+2. **Arrow-типы** — int64[pyarrow], pd.ArrowDtype, round-trip через Parquet
+3. **Внешние источники** — PyArrow Table → pandas через types_mapper
+4. **PyArrow-бэкенд** — чтение CSV с dtype_backend="pyarrow", оценка памяти
+5. **Arrow Table** — конвертация, фильтрация через pyarrow.compute, агрегация
+6. **Parquet Dataset** — партиционирование, pushdown-фильтрация
+7. **Dask** — обработка данных больше RAM, ленивые вычисления
+8. **Modin** — drop-in замена pandas, ускорение без изменения кода
+9. **Комплексный сценарий** — Arrow + Dask, сравнение трёх подходов
 
 ## Установка
 
