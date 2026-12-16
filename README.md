@@ -1,17 +1,14 @@
-# Lab4.Kuz_V
-# Лабораторная работа №4 по работе с базами данных в Pandas.
+# Lab6.Kuz_V
+# Лабораторная работа №6: Визуализация данных (Matplotlib, Seaborn, Plotly, Bokeh).
 
 ## Задачи
 
-1. **SQLite3** — создание БД test.db, таблицы Teachers и Schools
-2. **Работа с датафреймами** — Students.db, таблица Cars, экспорт в xlsx
-3. **SQLAlchemy** — создание lab.db, таблица employees, read_sql_table/query
-4. **Безопасная фильтрация** — bindparams, SQL vs pandas фильтрация
-5. **Большие таблицы** — events (2 млн строк), chunksize, SQL-агрегация
-6. **Ускорение to_sql** — method=None/multi/bulk-insert, append vs replace
-7. **Схема и индексы** — PRIMARY KEY, индексы, типы pandas↔SQL
-8. **DuckDB** — аналитический SQL по Parquet без pandas
-9. **ETL пайплайн** — Extract → Transform → Load
+1. **Подготовка данных** — DataFrame с date, revenue, users, conversion, channel, region
+2. **Matplotlib basics** — line, histogram, scatter, subplots
+3. **Matplotlib advanced** — двойная ось Y, аннотации, стили, экспорт PNG/SVG, кириллица
+4. **Seaborn** — histplot с KDE, boxplot (hue), violinplot, heatmap
+5. **Plotly** — интерактивные line/scatter, анимация по неделям, standalone HTML
+6. **Bokeh** (бонус) — интерактивный график для веба
 
 ## Установка
 
