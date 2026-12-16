@@ -1,0 +1,301 @@
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import matplotlib as mpl
+import seaborn as sns
+import plotly.express as px
+import os
+import warnings
+warnings.filterwarnings('ignore')
+
+try:
+    from bokeh.plotting import figure, output_file, show
+    from bokeh.models import ColumnDataSource
+    bokeh_available = True
+except ImportError:
+    bokeh_available = False
+    print("[!] Bokeh не установлен: pip install bokeh")
+
+plt.rcParams['font.family'] = 'DejaVu Sans'
+plt.rcParams['axes.unicode_minus'] = False
+for font in ['Arial Unicode MS', 'Noto Sans', 'Liberation Sans', 'DejaVu Sans']:
+    try:
+        mpl.font_manager.findfont(font, fallback_to_default=False)
+        plt.rcParams['font.family'] = font
+        break
+    except Exception:
+        continue
+
+os.makedirs('plots', exist_ok=True)
+
+
+print("=" * 60)
+print(" ЗАДАЧА 1: Подготовка данных")
+print("=" * 60)
+
+np.random.seed(42)
+n_days = 365
+dates = pd.date_range('2023-01-01', periods=n_days, freq='D')
+channels = np.random.choice(['organic', 'ads', 'email', 'social'], n_days)
+regions = np.random.choice(['North', 'South', 'East', 'West'], n_days)
+
+df = pd.DataFrame({
+    'date': dates,
+    'revenue': np.round(np.random.normal(50000, 15000, n_days).clip(10000), 2),
+    'users': np.random.randint(500, 5000, n_days),
+    'conversion': np.round(np.random.beta(2, 15, n_days) * 100, 2),
+    'channel': channels,
+    'region': regions
+})
+df['week'] = df['date'].dt.isocalendar().week.astype(int)
+
+print(f"\n[1.1] DataFrame создан:\n{df.head(10)}")
+print(f"\nФорма: {df.shape}")
+print(f"Типы:\n{df.dtypes}")
+print(f"\nОписание:\n{df.describe()}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 2: Основы Matplotlib")
+print("=" * 60)
+
+fig1, ax1 = plt.subplots(figsize=(12, 5))
+ax1.plot(df['date'], df['revenue'], color='purple', linewidth=1.2, label='Выручка')
+ax1.set_title('Динамика выручки по дням')
+ax1.set_xlabel('Дата')
+ax1.set_ylabel('Выручка, руб.')
+ax1.legend()
+ax1.grid(alpha=0.3)
+fig1.tight_layout()
+fig1.savefig('plots/task2_line.png', dpi=150)
+plt.show()
+print(f"\n[2.1] Линейный график revenue построен")
+
+fig2, ax2 = plt.subplots(figsize=(8, 5))
+ax2.hist(df['conversion'], bins=30, color='purple', edgecolor='white', alpha=0.8)
+ax2.set_title('Распределение conversion rate')
+ax2.set_xlabel('Conversion, %')
+ax2.set_ylabel('Количество дней')
+ax2.grid(alpha=0.3)
+fig2.tight_layout()
+fig2.savefig('plots/task2_hist.png', dpi=150)
+plt.show()
+print(f"[2.2] Гистограмма conversion построена")
+
+fig3, ax3 = plt.subplots(figsize=(8, 5))
+colors_map = {'organic': '#7B2CBF', 'ads': '#9D4EDD', 'email': '#C77DFF', 'social': '#E0AAFF'}
+for ch, col in colors_map.items():
+    sub = df[df['channel'] == ch]
+    ax3.scatter(sub['users'], sub['revenue'], s=20, alpha=0.6, color=col, label=ch)
+ax3.set_title('Users vs Revenue по каналам')
+ax3.set_xlabel('Пользователи')
+ax3.set_ylabel('Выручка, руб.')
+ax3.legend()
+ax3.grid(alpha=0.3)
+fig3.tight_layout()
+fig3.savefig('plots/task2_scatter.png', dpi=150)
+plt.show()
+print(f"[2.3] Scatter users vs revenue построен")
+
+fig4, axes4 = plt.subplots(1, 3, figsize=(16, 4))
+axes4[0].plot(df['date'], df['revenue'], color='purple')
+axes4[0].set_title('Revenue')
+axes4[0].set_ylabel('руб.')
+axes4[0].grid(alpha=0.3)
+
+axes4[1].hist(df['conversion'], bins=30, color='purple')
+axes4[1].set_title('Conversion')
+axes4[1].set_xlabel('%')
+axes4[1].grid(alpha=0.3)
+
+axes4[2].scatter(df['users'], df['revenue'], s=15, alpha=0.6, color='purple')
+axes4[2].set_title('Users vs Revenue')
+axes4[2].set_xlabel('Users')
+axes4[2].set_ylabel('руб.')
+axes4[2].grid(alpha=0.3)
+
+fig4.suptitle('Три графика на одной фигуре', fontsize=14)
+fig4.tight_layout()
+fig4.savefig('plots/task2_subplots.png', dpi=150)
+plt.show()
+print(f"[2.4] Три графика через subplots построены")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 3: Продвинутые возможности Matplotlib")
+print("=" * 60)
+
+fig5, ax_left = plt.subplots(figsize=(12, 6))
+ax_right = ax_left.twinx()
+
+ax_left.plot(df['date'], df['revenue'], color='purple', linewidth=1.5, label='Выручка')
+ax_right.plot(df['date'], df['users'], color='#C77DFF', linewidth=1.5, linestyle='--', label='Пользователи')
+
+ax_left.set_ylabel('Выручка, руб.', color='purple')
+ax_right.set_ylabel('Пользователи', color='#C77DFF')
+ax_left.tick_params(axis='y', labelcolor='purple')
+ax_right.tick_params(axis='y', labelcolor='#C77DFF')
+
+max_idx = df['revenue'].idxmax()
+max_rev = df.loc[max_idx, 'revenue']
+max_date = df.loc[max_idx, 'date']
+
+ax_left.annotate(
+    f'Максимум: {max_rev:,.0f} руб.\n{max_date.strftime("%d.%m.%Y")}',
+    xy=(max_date, max_rev),
+    xytext=(max_date + pd.Timedelta(days=40), max_rev * 0.7),
+    arrowprops=dict(arrowstyle='->', color='black', lw=1.5),
+    fontsize=11,
+    bbox=dict(boxstyle='round,pad=0.4', facecolor='#E0AAFF', alpha=0.8)
+)
+
+lines1, labels1 = ax_left.get_legend_handles_labels()
+lines2, labels2 = ax_right.get_legend_handles_labels()
+ax_left.legend(lines1 + lines2, labels1 + labels2, loc='upper left')
+
+ax_left.set_title('Двойная ось Y: revenue и users')
+ax_left.grid(alpha=0.3)
+
+fig5.tight_layout()
+fig5.savefig('plots/task3_twinx.png', dpi=150)
+fig5.savefig('plots/task3_twinx.svg')
+plt.show()
+print(f"\n[3.1-3.2] Двойная ось Y и аннотация построены")
+
+with plt.style.context('seaborn-v0_8-whitegrid'):
+    fig6, ax6 = plt.subplots(figsize=(12, 6))
+    ax6.plot(df['date'], df['revenue'], color='purple', linewidth=1.5)
+    ax6.set_title('График в стиле seaborn-whitegrid')
+    ax6.set_xlabel('Дата')
+    ax6.set_ylabel('Выручка, руб.')
+    fig6.tight_layout()
+    fig6.savefig('plots/task3_style.png', dpi=150)
+    fig6.savefig('plots/task3_style.svg')
+    plt.show()
+print(f"[3.3] Стиль seaborn-v0_8-whitegrid применён, PNG и SVG сохранены")
+print(f"[3.4] Русские буквы настроены через rcParams['font.family']")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 4: Seaborn — статистическая визуализация")
+print("=" * 60)
+
+sns.set_theme(style='whitegrid', palette='muted')
+
+fig7, ax7 = plt.subplots(figsize=(10, 6))
+sns.histplot(data=df, x='conversion', hue='channel', kde=True, bins=30, ax=ax7)
+ax7.set_title('Распределение conversion по каналам (histplot + KDE)')
+ax7.set_xlabel('Conversion, %')
+ax7.set_ylabel('Количество дней')
+fig7.tight_layout()
+fig7.savefig('plots/task4_histplot.png', dpi=150)
+plt.show()
+print(f"\n[4.1] histplot с KDE по каналам построен")
+
+fig8, ax8 = plt.subplots(figsize=(12, 6))
+sns.boxplot(data=df, x='region', y='revenue', hue='channel', ax=ax8)
+ax8.set_title('Revenue по region и channel (двумерная группировка)')
+ax8.set_xlabel('Регион')
+ax8.set_ylabel('Выручка, руб.')
+fig8.tight_layout()
+fig8.savefig('plots/task4_boxplot.png', dpi=150)
+plt.show()
+print(f"[4.2] boxplot revenue по region и channel построен")
+
+fig9, ax9 = plt.subplots(figsize=(10, 6))
+sns.violinplot(data=df, x='region', y='conversion', ax=ax9, inner='stick')
+ax9.set_title('Violinplot conversion по region')
+ax9.set_xlabel('Регион')
+ax9.set_ylabel('Conversion, %')
+fig9.tight_layout()
+fig9.savefig('plots/task4_violin.png', dpi=150)
+plt.show()
+print(f"[4.3] violinplot conversion по region построен")
+
+fig10, ax10 = plt.subplots(figsize=(10, 8))
+sns.heatmap(df.corr(numeric_only=True), annot=True, cmap='magma', ax=ax10)
+ax10.set_title('Корреляция числовых признаков')
+fig10.tight_layout()
+fig10.savefig('plots/task4_heatmap.png', dpi=150)
+plt.show()
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 6: Plotly — интерактивные графики")
+print("=" * 60)
+
+fig_pl1 = px.line(
+    df, x='date', y='revenue', color='channel',
+    title='Интерактивный line plot: revenue по каналам',
+    labels={'revenue': 'Выручка, руб.', 'date': 'Дата'},
+    hover_data=['users', 'region']
+)
+fig_pl1.update_layout(height=500, template='plotly_white')
+fig_pl1.write_html('plots/task6_line.html')
+fig_pl1.show()
+print(f"\n[6.1] Интерактивный line plot с hover построен")
+
+fig_pl2 = px.scatter(
+    df, x='users', y='revenue',
+    size='conversion', color='region',
+    hover_name='channel',
+    title='Scatter: размер по users, цвет по region',
+    labels={'users': 'Пользователи', 'revenue': 'Выручка, руб.', 'conversion': 'Conversion %'}
+)
+fig_pl2.update_layout(height=600, template='plotly_white')
+fig_pl2.write_html('plots/task6_scatter.html')
+fig_pl2.show()
+print(f"[6.2] Scatter с размером и цветом построен")
+
+df_weekly = df.groupby(['week', 'region', 'channel'], as_index=False).agg({
+    'revenue': 'sum', 'users': 'sum', 'conversion': 'mean'
+})
+fig_pl3 = px.scatter(
+    df_weekly, x='users', y='revenue', color='region',
+    size='conversion', animation_frame='week',
+    range_x=[df_weekly['users'].min() * 0.8, df_weekly['users'].max() * 1.1],
+    range_y=[df_weekly['revenue'].min() * 0.8, df_weekly['revenue'].max() * 1.1],
+    title='Анимированный scatter по неделям',
+    labels={'users': 'Пользователи', 'revenue': 'Выручка, руб.'}
+)
+fig_pl3.update_layout(height=600, template='plotly_white')
+fig_pl3.write_html('plots/task6_animated.html')
+fig_pl3.show()
+print(f"[6.3] Анимированный scatter по неделям построен")
+
+fig_pl4 = px.bar(
+    df.groupby('channel', as_index=False)['revenue'].sum(),
+    x='channel', y='revenue', color='channel',
+    title='Суммарная выручка по каналам (standalone HTML)',
+    labels={'revenue': 'Выручка, руб.', 'channel': 'Канал'}
+)
+fig_pl4.update_layout(height=500, showlegend=False, template='plotly_white')
+fig_pl4.write_html('plots/task6_standalone.html', include_plotlyjs='cdn')
+print(f"[6.4] Standalone HTML сохранён в plots/task6_standalone.html")
+
+
+if bokeh_available:
+    print("\n" + "=" * 60)
+    print(" ЗАДАЧА (бонус): Bokeh")
+    print("=" * 60)
+    df_plot = df.groupby('date', as_index=False)['revenue'].sum()
+    source = ColumnDataSource(df_plot)
+    p = figure(title='Bokeh: динамика выручки', x_axis_type='datetime',
+               width=900, height=400)
+    p.line(source.data['date'], source.data['revenue'], color='#7B2CBF', line_width=2)
+    p.circle(source.data['date'], source.data['revenue'], size=4, color='#C77DFF')
+    p.xaxis.axis_label = 'Дата'
+    p.yaxis.axis_label = 'Выручка, руб.'
+    output_file('plots/task_bokeh.html')
+    show(p)
+    print(f"Bokeh график сохранён в plots/task_bokeh.html")
+
+
+print("\n" + "=" * 60)
+print(" ВСЕ ЗАДАЧИ ПО ВИЗУАЛИЗАЦИИ ВЫПОЛНЕНЫ")
+print("=" * 60)
+
+print("\nСозданные файлы в папке plots/:")
+for f in sorted(os.listdir('plots')):
+    size = os.path.getsize(os.path.join('plots', f))
+    print(f"   {f:35s} — {size:>10} байт ({size/1024:.1f} KB)")
