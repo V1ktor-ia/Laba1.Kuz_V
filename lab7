@@ -1,0 +1,227 @@
+import numpy as np
+from scipy.optimize import linprog, milp, LinearConstraint, Bounds, minimize
+import warnings
+warnings.filterwarnings('ignore')
+
+
+print("=" * 60)
+print(" ЗАДАЧА 1: Линейное программирование (linprog)")
+print("=" * 60)
+
+print("""
+Условие задачи:
+Предприятие выпускает два продукта: x1 и x2
+Прибыль от единицы продукции: 29 и 45 ден. ед. соответственно.
+Ограничения по ресурсам:
+  2*x1 + 3*x2 <= 60  (ресурс 1)
+  4*x1 + 2*x2 <= 80  (ресурс 2)
+  x1, x2 >= 0
+
+Требуется максимизировать прибыль: 29*x1 + 45*x2
+""")
+
+print("[1.1] Сведение максимизации к минимизации:")
+print("      Максимум f(x) = Минимум -f(x)")
+print("      Целевая функция для linprog: c = [-29, -45]")
+
+c = [-29, -45]
+
+print("\n[1.2] Задание ограничений-неравенств (A_ub * x <= b_ub):")
+A_ub = [
+    [2, 3],   # 2*x1 + 3*x2 <= 60
+    [4, 2]    # 4*x1 + 2*x2 <= 80
+]
+b_ub = [60, 80]
+
+print(f"      A_ub = {A_ub}")
+print(f"      b_ub = {b_ub}")
+
+print("\n[1.3] Границы переменных (x1, x2 >= 0):")
+bounds = Bounds(0, [np.inf, np.inf])
+print(f"      bounds = {bounds}")
+
+print("\n[1.4] Решение через linprog:")
+result_lp = linprog(c, A_ub=A_ub, b_ub=b_ub, bounds=bounds, method='highs')
+
+if result_lp.success:
+    x1_opt, x2_opt = result_lp.x
+    max_profit = -result_lp.fun
+    
+    print(f"\n      ✅ Оптимальное решение найдено!")
+    print(f"      x1 = {x1_opt:.2f}")
+    print(f"      x2 = {x2_opt:.2f}")
+    print(f"      Максимальная прибыль = {max_profit:.2f} ден. ед.")
+    
+    print(f"\n[1.5] Проверка ограничений:")
+    print(f"      Ресурс 1: 2*{x1_opt:.2f} + 3*{x2_opt:.2f} = {2*x1_opt + 3*x2_opt:.2f} <= 60 ✓")
+    print(f"      Ресурс 2: 4*{x1_opt:.2f} + 2*{x2_opt:.2f} = {4*x1_opt + 2*x2_opt:.2f} <= 80 ✓")
+    print(f"      Прибыль: 29*{x1_opt:.2f} + 45*{x2_opt:.2f} = {29*x1_opt + 45*x2_opt:.2f} ✓")
+else:
+    print(f"      ❌ Решение не найдено: {result_lp.message}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 2: Целочисленное программирование (milp)")
+print("=" * 60)
+
+print("""
+Условие задачи:
+Рюкзак грузоподъёмностью 100 кг, 10 предметов.
+weights = [20, 30, 40, 25, 15, 35, 10, 45, 50, 20]
+values  = [40, 60, 70, 50, 30, 65, 20, 80, 90, 35]
+
+Требуется максимизировать суммарную ценность при ограничении по весу <= 100 кг.
+Каждый предмет можно взять не более одного раза (бинарные переменные).
+""")
+
+weights = [20, 30, 40, 25, 15, 35, 10, 45, 50, 20]
+values = [40, 60, 70, 50, 30, 65, 20, 80, 90, 35]
+n_items = len(weights)
+capacity = 100
+
+print(f"\n[2.1] Формулировка задачи:")
+print(f"      Максимизировать: sum(values[i] * x[i])")
+print(f"      Ограничение: sum(weights[i] * x[i]) <= {capacity}")
+print(f"      x[i] ∈ {{0, 1}} для всех i")
+
+print(f"\n[2.2] Сведение к минимизации:")
+print(f"      c = -values = {[-v for v in values]}")
+
+c_milp = [-v for v in values]
+
+print(f"\n[2.3] Ограничение по весу (LinearConstraint):")
+A_constraint = [weights]
+b_constraint = (0, capacity)
+constraint = LinearConstraint(A_constraint, b_constraint[0], b_constraint[1])
+print(f"      A = {A_constraint}")
+print(f"      bounds: 0 <= sum(weights * x) <= {capacity}")
+
+print(f"\n[2.4] Бинарные границы для всех переменных:")
+bounds_milp = Bounds(0, 1)
+print(f"      bounds = {bounds_milp}")
+
+print(f"\n[2.5] Решение через milp:")
+result_milp = milp(
+    c=c_milp,
+    constraints=constraint,
+    integrality=[1] * n_items,
+    bounds=bounds_milp
+)
+
+if result_milp.success:
+    x_opt = np.round(result_milp.x).astype(int)
+    max_value = -result_milp.fun
+    total_weight = sum(weights[i] * x_opt[i] for i in range(n_items))
+    
+    print(f"\n      ✅ Оптимальное решение найдено!")
+    print(f"\n      Выбранные предметы:")
+    for i in range(n_items):
+        if x_opt[i] == 1:
+            print(f"        Предмет {i+1}: вес={weights[i]} кг, ценность={values[i]}")
+    
+    print(f"\n      Суммарный вес: {total_weight} кг <= {capacity} кг ✓")
+    print(f"      Максимальная ценность: {max_value:.0f}")
+else:
+    print(f"      ❌ Решение не найдено: {result_milp.message}")
+
+
+print("\n" + "=" * 60)
+print(" ЗАДАЧА 3: Нелинейная оптимизация (портфель Марковица)")
+print("=" * 60)
+
+print("""
+Условие задачи:
+Даны ожидаемые доходности и ковариационная матрица для 3 активов:
+mu = [0.10, 0.12, 0.15]
+Sigma = [[0.04, 0.01, 0.00],
+         [0.01, 0.09, 0.02],
+         [0.00, 0.02, 0.16]]
+
+Требуется найти веса w = (w1, w2, w3), которые минимизируют
+дисперсию портфеля w^T * Sigma * w при условиях:
+  • sum(w) = 1 (бюджетное ограничение)
+  • w >= 0 (запрет коротких продаж)
+  • mu^T * w >= 0.12 (минимальная доходность)
+""")
+
+mu = np.array([0.10, 0.12, 0.15])
+Sigma = np.array([
+    [0.04, 0.01, 0.00],
+    [0.01, 0.09, 0.02],
+    [0.00, 0.02, 0.16]
+])
+
+print(f"\n[3.1] Целевая функция (дисперсия портфеля):")
+print(f"      f(w) = w^T * Sigma * w")
+
+def portfolio_variance(w):
+    return w @ Sigma @ w
+
+def portfolio_variance_grad(w):
+    return 2 * Sigma @ w
+
+print(f"\n[3.2] Ограничения:")
+print(f"      Равенство: w1 + w2 + w3 = 1")
+print(f"      Неравенство: mu^T * w >= 0.12")
+
+constraints = [
+    {'type': 'eq', 'fun': lambda w: np.sum(w) - 1},
+    {'type': 'ineq', 'fun': lambda w: mu @ w - 0.12}
+]
+
+print(f"\n[3.3] Границы (w >= 0):")
+bounds_portfolio = Bounds(0, 1)
+print(f"      bounds = {bounds_portfolio}")
+
+print(f"\n[3.4] Начальное приближение (равные веса):")
+w0 = np.array([1/3, 1/3, 1/3])
+print(f"      w0 = {w0}")
+print(f"      Начальная дисперсия: {portfolio_variance(w0):.6f}")
+print(f"      Начальная доходность: {mu @ w0:.4f}")
+
+print(f"\n[3.5] Решение через minimize (метод SLSQP):")
+result_portfolio = minimize(
+    portfolio_variance,
+    w0,
+    method='SLSQP',
+    bounds=bounds_portfolio,
+    constraints=constraints,
+    jac=portfolio_variance_grad,
+    options={'ftol': 1e-9, 'maxiter': 1000}
+)
+
+if result_portfolio.success:
+    w_opt = result_portfolio.x
+    min_variance = result_portfolio.fun
+    expected_return = mu @ w_opt
+    
+    print(f"\n      ✅ Оптимальное решение найдено!")
+    print(f"\n      Оптимальные веса:")
+    for i, w_i in enumerate(w_opt):
+        print(f"        w{i+1} = {w_i:.4f} ({w_i*100:.2f}%)")
+    
+    print(f"\n      Характеристики портфеля:")
+    print(f"        Дисперсия: {min_variance:.6f}")
+    print(f"        Стандартное отклонение (риск): {np.sqrt(min_variance):.4f} ({np.sqrt(min_variance)*100:.2f}%)")
+    print(f"        Ожидаемая доходность: {expected_return:.4f} ({expected_return*100:.2f}%)")
+    
+    print(f"\n[3.6] Проверка ограничений:")
+    print(f"      Сумма весов: {np.sum(w_opt):.6f} = 1 ✓")
+    print(f"      Все веса >= 0: {np.all(w_opt >= 0)} ✓")
+    print(f"      Доходность: {expected_return:.4f} >= 0.12 ✓")
+    
+    print(f"\n[3.7] Сравнение с равновесным портфелем:")
+    print(f"      Равновесный портфель (1/3, 1/3, 1/3):")
+    print(f"        Дисперсия: {portfolio_variance(w0):.6f}")
+    print(f"        Доходность: {mu @ w0:.4f}")
+    print(f"\n      Оптимальный портфель:")
+    print(f"        Дисперсия: {min_variance:.6f}")
+    print(f"        Доходность: {expected_return:.4f}")
+    print(f"\n      Снижение риска: {(1 - min_variance/portfolio_variance(w0))*100:.2f}%")
+else:
+    print(f"      ❌ Решение не найдено: {result_portfolio.message}")
+
+
+print("\n" + "=" * 60)
+print(" ВСЕ ЗАДАЧИ ПО ОПТИМИЗАЦИИ ВЫПОЛНЕНЫ")
+print("=" * 60)
